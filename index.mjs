@@ -9,6 +9,7 @@ import { startDashboard } from "./dashboard.mjs"
 const ID = "zgap"
 const ORIGIN = "https://ai-proxy.zz.gg"
 const BASE = `${ORIGIN}/v1`
+const SESSION_FALLBACK_HEADER = "x-zgap-session"
 // ZGAP keeps one device session per (user, client, device ID). Its own client ID keeps this
 // plugin's sessions apart from the zgap CLI's, so signing in here never logs the CLI out.
 const CLIENT_ID = "magpie"
@@ -164,6 +165,10 @@ async function refresh(auth) {
 
 // The diagnostic context the zgap CLI sends as X-Zgap-Request-Context. ZGAP keeps it with each
 // request's usage and removes it before the model provider. No prompt or command line goes in it.
+function sessionFrom(headers) {
+  return headers.get("x-magpie-session") || headers.get(SESSION_FALLBACK_HEADER) || ""
+}
+
 function requestContext(headers) {
   const context = { v: 1, tool: "magpie", wrapper_version: VERSION, ...systemInfo() }
   let cwd = ""
@@ -175,7 +180,7 @@ function requestContext(headers) {
     const project = cwd.split(/[\\/]/).filter(Boolean).at(-1)
     if (project) context.project = project
   }
-  const session = headers.get("x-magpie-session")
+  const session = sessionFrom(headers)
   if (session) context.session_id = session
   return Buffer.from(JSON.stringify(context), "utf8").toString("base64url")
 }
@@ -192,7 +197,8 @@ async function send(getAuth, input, init) {
   headers.set("x-zgap-request-context", requestContext(headers))
   // ZGAP's statistics and account routing read the session from x-session-id. magpie's own
   // headers are for the plugin alone.
-  const session = headers.get("x-magpie-session")
+  const session = sessionFrom(headers)
+  headers.delete(SESSION_FALLBACK_HEADER)
   if (session) headers.set("x-session-id", session)
   for (const name of [...headers.keys()]) if (name.startsWith("x-magpie-")) headers.delete(name)
   // ZGAP refuses a request whose x-api-key and Bearer differ, so the Bearer is the only credential sent.
@@ -350,6 +356,9 @@ export async function ZgapPlugin(input, options = {}) {
       p.api ??= BASE
     },
     provider: { id: ID, models },
+    "chat.headers": ({ model, sessionID }, output) => {
+      if (model?.providerID === ID && sessionID) output.headers[SESSION_FALLBACK_HEADER] = sessionID
+    },
     auth: {
       provider: ID,
       // ZGAP rotates the refresh token on every renewal and refuses the old one.
