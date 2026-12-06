@@ -147,6 +147,23 @@ test("requests carry the current token, the session and the request context, and
   assert.equal(calls[1].headers.get("authorization"), "Bearer second")
 })
 
+test("requests use Magpie's computed session when no native session header exists", async () => {
+  const plugin = await ZgapPlugin()
+  const output = { headers: {} }
+  plugin["chat.headers"]({ model: { providerID: "zgap" }, sessionID: "computed-session" }, output)
+  assert.equal(output.headers["x-zgap-session"], "computed-session")
+
+  const { fetch: send } = await plugin.auth.loader(async () => ({ type: "oauth", access: "token" }))
+  const calls = stub(() => new Response("ok"))
+  await send("https://ai-proxy.zz.gg/v1/messages", { headers: output.headers })
+
+  const [sent] = calls
+  assert.equal(sent.headers.get("x-session-id"), "computed-session")
+  assert.equal(sent.headers.get("x-zgap-session"), null)
+  const context = JSON.parse(Buffer.from(sent.headers.get("x-zgap-request-context"), "base64url").toString("utf8"))
+  assert.equal(context.session_id, "computed-session")
+})
+
 test("the token goes to ZGAP's API only", async () => {
   const { auth } = await ZgapPlugin()
   const { fetch: send } = await auth.loader(async () => ({ type: "oauth", access: "token" }))
