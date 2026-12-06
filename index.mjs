@@ -277,8 +277,9 @@ const USAGE_KEPT_MS = 3 * 60_000
 // usedPercent is the mean share used over the upstream's accounts (null when none was measured).
 // ZGAP leaves out reset times on purpose: accounts renew at their own times, and its recharges
 // bring back a few percent each, so no time renews the whole window. Without resetsAt, magpie takes
-// a window to renew a full span from now, so Quota first spends accounts renewing sooner first. A
-// 5-hour window at 90% used, or any window at 98%, still puts ZGAP behind the others.
+// a window to renew a full span from now, so Quota first spends accounts renewing sooner first. Any
+// window at 98% used still puts ZGAP behind the others. Only windows that run a week or longer are
+// reported: a shorter window says little about the quota left for the days ahead.
 // kept holds this plugin's good reads by access token: ZGAP answers each sign-in on its own (403
 // for one it no longer serves), so one account's read never stands for another's, and a renewed
 // token reads afresh. A failed read is not kept, so magpie's next read tries ZGAP again.
@@ -306,6 +307,13 @@ async function usage(kept, getAuth, provider, { signal } = {}) {
   return { windows: body.providers.flatMap((entry) => windowsOf(entry, ids)) }
 }
 
+const WEEK = 7 * 24 * 3600
+
+// A window whose length ZGAP did not say is kept: it is not known to be short.
+function weeklyOrLonger(w) {
+  return !(Number.isFinite(w?.durationSeconds) && w.durationSeconds > 0 && w.durationSeconds < WEEK)
+}
+
 function windowsOf(entry, ids) {
   const upstream = String(entry?.provider ?? "")
   const served = ids.filter((id) => {
@@ -313,13 +321,11 @@ function windowsOf(entry, ids) {
     return owner !== "" && (UPSTREAMS[owner] ?? owner) === upstream
   })
   // A window no account measured has no share: it is left out, never sent as 0% used.
-  return (Array.isArray(entry?.windows) ? entry.windows : []).filter((w) => Number.isFinite(w?.usedPercent)).map((w) => {
+  return (Array.isArray(entry?.windows) ? entry.windows : []).filter((w) => Number.isFinite(w?.usedPercent) && weeklyOrLonger(w)).map((w) => {
     const label = typeof w.label === "string" && w.label ? w.label : String(w.id ?? "")
-    // ZGAP says how long each window runs (null when it doesn't know). magpie ranks a week ahead of
-    // the five hours in it and treats the five hours as a rate cap.
+    // ZGAP says how long each window runs (null when it doesn't know).
     const span = Number.isFinite(w.durationSeconds) && w.durationSeconds > 0 ? w.durationSeconds : 0
-    // A window ZGAP marks account-wide (Session, Weekly, Kimi's 5h, xAI's credits) counts every model
-    // of its upstream. Any other window counts only the models it is named after (Claude's "Fable", a
+    // A window ZGAP marks account-wide (Weekly, xAI's credits) counts every model of its upstream. Any other window counts only the models it is named after (Claude's "Fable", a
     // Codex model's own "GPT-5.3-Codex-Spark · Weekly"). One that names none (Codex's code review,
     // Claude's OAuth apps, xAI's on-demand cap) is shown but set aside, so it never holds back the
     // upstream's other models.

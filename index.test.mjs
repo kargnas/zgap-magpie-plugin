@@ -268,9 +268,8 @@ test("usage reads ZGAP's remaining usage into windows that count only the models
   const read = await auth.usage(async () => ({ type: "oauth", access: "token" }), { id: "zgap", models: zgapModels }, {})
   assert.equal(calls[0].url, "https://ai-proxy.zz.gg/v1/dashboard/remaining-usage")
   assert.equal(calls[0].headers.get("authorization"), "Bearer token")
-  const claude = ["anthropic/claude-fable-5-2", "anthropic/claude-sonnet-5-5", "anthropic/claude-mythos-5-2", "anthropic/claude-mythos-preview"]
   assert.deepEqual(read, { windows: [
-    { name: "claude · Session", used: 18.2, span: 18000, models: claude },
+    // A window shorter than a week, like the five-hour session, is left out.
     // Weekly was measured on no account: left out, not 0% used.
     { name: "claude · Fable", used: 95, models: ["anthropic/claude-fable-5-2"] },
     { name: "claude · OAuth apps", used: 40, aside: true },
@@ -280,7 +279,6 @@ test("usage reads ZGAP's remaining usage into windows that count only the models
     { name: "codex · GPT-5.3-Codex-Spark · Weekly", used: 100, span: 604800, models: ["openai/gpt-5.3-codex-spark"] },
     { name: "codex · Code review · Weekly", used: 99, span: 604800, aside: true },
     // Account-wide windows count every model of their upstream, whatever they are called.
-    { name: "kimi · 5h", used: 12, span: 18000, models: ["moonshot/kimi-k3"] },
     { name: "kimi · Weekly", used: 7, span: 604800, models: ["moonshot/kimi-k3"] },
     { name: "xai · Credits (Weekly)", used: 3, span: 604800, models: ["x-ai/grok-5"] },
     { name: "xai · On-demand", used: 20, aside: true },
