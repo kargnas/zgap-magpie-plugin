@@ -29,7 +29,7 @@ async function mount(page, file = "panel.html") {
 
 test("seven languages, dark theme, mobile layout and safe menu context", async ({ page }) => {
   const { frame, errors } = await mount(page)
-  await expect(frame.locator(".steps li")).toHaveCount(3)
+  await expect(frame.locator(".steps li")).toHaveCount(4)
   for (const lang of ["en", "ko", "zh", "ja", "es", "de", "fr"]) {
     await page.evaluate((lang) => document.querySelector("iframe").contentWindow.postMessage({ theme: { lang, dark: true } }, "*"), lang)
     await expect(frame.locator("html")).toHaveAttribute("lang", lang)

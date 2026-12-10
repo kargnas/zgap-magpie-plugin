@@ -17,6 +17,7 @@ async function start() {
         <li id="sign-in" tabindex="-1"><span class="step-number">01</span><div><h3 data-i18n="signInTitle"></h3><p class="path">Plugins <span>›</span> Installed <span>›</span> ZGAP <span>›</span> Sign in</p><p data-i18n="signInBody"></p></div></li>
         <li><span class="step-number">02</span><div><h3 data-i18n="approveTitle"></h3><p class="path" data-i18n="approvePath"></p><p data-i18n="approveBody"></p></div></li>
         <li id="agent" tabindex="-1"><span class="step-number">03</span><div><h3 data-i18n="agentTitle"></h3><p class="path">Agents <span>›</span> <span data-i18n="yourAgent"></span> <span>›</span> <span data-i18n="zgapModel"></span></p><p data-i18n="agentBody"></p></div></li>
+        <li><span class="step-number">04</span><div><h3 data-i18n="menuBarTitle"></h3><p class="path">Settings <span>›</span> Allowances <span>›</span> Allowances in the menu bar <span>›</span> ZGAP</p><p data-i18n="menuBarBody"></p></div></li>
       </ol>
     </section>
     <details class="privacy"><summary data-i18n="privacyTitle"></summary><p data-i18n="privacyBody"></p><p data-i18n="revokeBody"></p></details>
