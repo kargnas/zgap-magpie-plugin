@@ -182,6 +182,9 @@ function requestContext(headers) {
   }
   const session = sessionFrom(headers)
   if (session) context.session_id = session
+  // magpie names the subagent a request is of, so ZGAP compares each subagent's prompt cache with its own turns.
+  const subagent = headers.get("x-magpie-subagent")
+  if (subagent) context.subagent_id = subagent
   return Buffer.from(JSON.stringify(context), "utf8").toString("base64url")
 }
 

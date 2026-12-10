@@ -73,7 +73,8 @@ on the same computer, and signing in here again updates the same session.
 ## What ZGAP receives
 
 Like the zgap CLI, each request carries diagnostic context for the ZGAP administrator: the plugin version,
-the hostname and OS, the agent's working directory and project name, and the session ID magpie reports.
+the hostname and OS, the agent's working directory and project name, the session ID magpie reports, and the
+subagent ID when the request comes from a subagent.
 ZGAP stores it with the request's usage for up to 90 days and removes it before contacting the model
 provider. It never includes prompts or command lines.
 
