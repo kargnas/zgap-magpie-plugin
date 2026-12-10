@@ -114,6 +114,7 @@ test("requests carry the current token, the session and the request context, and
       "anthropic-version": "2023-06-01",
       "x-api-key": "placeholder",
       "x-magpie-session": "session-1",
+      "x-magpie-subagent": "agent-1",
       "x-magpie-work-dir": encodeURIComponent("/work/프로젝트"),
       "x-magpie-fallback": "1",
     },
@@ -139,6 +140,7 @@ test("requests carry the current token, the session and the request context, and
   assert.equal(context.cwd, "/work/프로젝트")
   assert.equal(context.project, "프로젝트")
   assert.equal(context.session_id, "session-1")
+  assert.equal(context.subagent_id, "agent-1")
   assert.ok(context.hostname && context.os_name && context.os_version && context.os_arch)
 
   // magpie renews the sign-in in its store; the next request reads it there, not a copy taken earlier.
@@ -162,6 +164,7 @@ test("requests use Magpie's computed session when no native session header exist
   assert.equal(sent.headers.get("x-zgap-session"), null)
   const context = JSON.parse(Buffer.from(sent.headers.get("x-zgap-request-context"), "base64url").toString("utf8"))
   assert.equal(context.session_id, "computed-session")
+  assert.equal(context.subagent_id, undefined)
 })
 
 test("the token goes to ZGAP's API only", async () => {
