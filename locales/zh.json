@@ -30,5 +30,7 @@
   "liveTitle": "实时活动",
   "loadFailed": "无法加载使用量，请重试。",
   "statsTab": "用量统计",
-  "guideTab": "连接指南"
+  "guideTab": "连接指南",
+  "keepEffortLabel": "保持 Claude Code 的推理强度",
+  "keepEffortDescription": "分组的推理强度改变 Claude Code 请求的推理强度时，插件会改回 Claude Code 请求的强度，让对话保留提示词缓存。关闭后，分组的推理强度会发送给模型。"
 }

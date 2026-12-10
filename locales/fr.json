@@ -30,5 +30,7 @@
   "liveTitle": "Activité en direct",
   "loadFailed": "Impossible de charger l’activité. Réessayez.",
   "statsTab": "Statistiques d’utilisation",
-  "guideTab": "Guide de connexion"
+  "guideTab": "Guide de connexion",
+  "keepEffortLabel": "Garder l’effort de Claude Code",
+  "keepEffortDescription": "Quand l’effort d’un groupe modifie celui d’une requête Claude Code, le plugin rétablit l’effort demandé par Claude Code pour que la conversation garde son cache de prompt. Désactivez-le pour envoyer au modèle l’effort du groupe."
 }

@@ -30,5 +30,7 @@
   "liveTitle": "실시간 활동",
   "loadFailed": "사용량을 불러오지 못했습니다. 다시 시도하세요.",
   "statsTab": "사용 통계",
-  "guideTab": "연결 안내"
+  "guideTab": "연결 안내",
+  "keepEffortLabel": "Claude Code 추론 강도 유지",
+  "keepEffortDescription": "그룹의 추론 강도가 Claude Code 요청의 추론 강도를 바꾸면, 플러그인이 Claude Code가 요청한 강도로 되돌려 대화의 프롬프트 캐시를 유지합니다. 끄면 그룹의 추론 강도가 모델에 전달됩니다."
 }
