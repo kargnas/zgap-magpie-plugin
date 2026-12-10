@@ -25,6 +25,12 @@ test("every locale covers the UI, native labels and manifest limits", async () =
     assert.equal(pkg.magpie.summary[lang], strings.summary)
     assert.ok(Buffer.byteLength(strings.summary) <= 300, lang)
     assert.equal(auth.methods[0].labels[lang], strings.signInLabel)
+    // magpie cuts an option's label at 60 characters and its description at 300.
+    for (const option of auth.options) {
+      assert.equal(option.labels[lang], strings.keepEffortLabel)
+      assert.equal(option.descriptions[lang], strings.keepEffortDescription)
+      assert.ok([...option.labels[lang]].length <= 60 && [...option.descriptions[lang]].length <= 300, lang)
+    }
     for (const panel of pkg.magpie.panels) assert.equal(panel.titles[lang], strings.panelTitle)
     for (const action of pkg.magpie.actions) assert.equal(action.titles[lang], strings.menuTitle)
   }

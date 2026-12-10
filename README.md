@@ -53,6 +53,13 @@ on the same computer, and signing in here again updates the same session.
 - **Effort**: models whose upstream lists their reasoning effort levels carry the levels ZGAP passes on to that
   upstream unchanged, and magpie offers exactly them in an agent's model picker. Other reasoning models get the
   levels magpie's own catalogs list for their ID, if any. Models not marked as reasoning get none.
+- **Claude Code's effort**: a magpie group's effort (Auto, a member's fixed effort or a rule) changes only the effort
+  at the top of a Claude Code request. Claude Code also writes its effort into the conversation at each turn where it
+  changed, and a top that no longer matches costs the conversation its prompt cache. So the plugin sends a Claude Code
+  request at the effort Claude Code last asked for, and a group's effort does not apply to Claude Code requests. A
+  request without that note in the conversation (a session title, or a model that refuses the notes) goes as magpie
+  sent it, and so do requests on other APIs. Turn off **Keep Claude Code's effort** in the ZGAP provider's editor,
+  under its models, to send the group's effort instead. The switch is on by default and takes effect from the next request.
 - **Speed**: GPT models also carry the speed tiers ZGAP's accounts serve them at (Fast, and Ultrafast where
   available). magpie then offers them in an agent's model picker, a group and the model's own speed setting.
   An agent on Claude's Messages API, such as Claude Code, can only ask for Fast, so Ultrafast runs as Fast there.

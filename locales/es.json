@@ -30,5 +30,7 @@
   "liveTitle": "Actividad en directo",
   "loadFailed": "No se pudo cargar la actividad. Inténtalo de nuevo.",
   "statsTab": "Estadísticas de uso",
-  "guideTab": "Guía de conexión"
+  "guideTab": "Guía de conexión",
+  "keepEffortLabel": "Mantener el esfuerzo de Claude Code",
+  "keepEffortDescription": "Cuando el esfuerzo de un grupo cambia el de una solicitud de Claude Code, el plugin restaura el esfuerzo que pidió Claude Code para que la conversación conserve su caché de prompts. Desactívalo para enviar al modelo el esfuerzo del grupo."
 }

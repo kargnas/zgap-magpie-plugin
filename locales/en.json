@@ -30,5 +30,7 @@
   "liveTitle": "Live activity",
   "loadFailed": "Activity could not be loaded. Try again.",
   "statsTab": "Usage stats",
-  "guideTab": "Connection guide"
+  "guideTab": "Connection guide",
+  "keepEffortLabel": "Keep Claude Code's effort",
+  "keepEffortDescription": "When a group's effort changes the effort of a Claude Code request, the plugin puts back the effort Claude Code asked for, so the conversation keeps its prompt cache. Turn this off to send the group's effort to the model."
 }

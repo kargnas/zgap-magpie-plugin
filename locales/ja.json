@@ -30,5 +30,7 @@
   "liveTitle": "リアルタイムの利用状況",
   "loadFailed": "利用状況を読み込めませんでした。再試行してください。",
   "statsTab": "利用統計",
-  "guideTab": "接続ガイド"
+  "guideTab": "接続ガイド",
+  "keepEffortLabel": "Claude Code の推論強度を維持",
+  "keepEffortDescription": "グループの推論強度が Claude Code のリクエストの推論強度を変えると、プラグインが Claude Code の指定した強度に戻し、会話のプロンプトキャッシュを保ちます。オフにすると、グループの推論強度がモデルに送られます。"
 }

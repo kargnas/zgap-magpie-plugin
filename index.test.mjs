@@ -177,6 +177,86 @@ test("the token goes to ZGAP's API only", async () => {
   assert.equal(calls.length, 0)
 })
 
+// A Claude Code request as magpie hands it on: Claude Code's effort at the top and again on a
+// {role: "system"} message at each turn whose effort changed. Indented, so a body sent again after
+// JSON.stringify would not match the one magpie gave.
+const claudeCode = (top, ...turnEfforts) => JSON.stringify({
+  model: "anthropic/claude-test",
+  messages: turnEfforts.flatMap((effort, turn) => [
+    ...(turn ? [{ role: "assistant", content: [{ type: "text", text: "ok" }] }] : []),
+    { role: "user", content: [{ type: "text", text: `turn ${turn}` }] },
+    ...(effort ? [{ role: "system", content: "effort note", output_config: { effort } }] : []),
+  ]),
+  thinking: { type: "adaptive" },
+  output_config: { effort: top },
+  stream: true,
+}, null, 1)
+
+// Replaces fetch and records each body exactly as it would leave.
+function stubRaw() {
+  const sent = []
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init)
+    sent.push({ body: await request.text(), headers: request.headers })
+    return new Response("ok")
+  }
+  return sent
+}
+
+const signedIn = async () => ({ type: "oauth", access: "token" })
+const messages = (send, body, path = "/v1/messages") => send(`https://ai-proxy.zz.gg${path}`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) },
+  body,
+})
+
+test("a Claude Code request goes at the effort Claude Code last asked for, whatever effort magpie set at the top", async () => {
+  const { auth } = await ZgapPlugin()
+  const { fetch: send } = await auth.loader(signedIn)
+  const sent = stubRaw()
+  // Turn efforts xhigh, then low (Claude Code adds a note only when the effort changes), then medium;
+  // magpie's Auto picked max for this turn.
+  const original = claudeCode("max", "xhigh", "low", null, "medium")
+  await messages(send, original)
+  const body = JSON.parse(sent[0].body)
+  assert.equal(body.output_config.effort, "medium")
+  assert.deepEqual({ ...body, output_config: undefined }, { ...JSON.parse(original), output_config: undefined })
+  // The length magpie gave was the old body's; fetch sets the new one.
+  assert.equal(sent[0].headers.get("content-length"), null)
+
+  // A later assistant turn and a tool result after the last note leave it the turn's effort.
+  const midTurn = JSON.parse(claudeCode("low", "high"))
+  midTurn.messages.push({ role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "done" }] })
+  await messages(send, JSON.stringify(midTurn), "/v1/messages?beta=true")
+  assert.equal(JSON.parse(sent[1].body).output_config.effort, "high")
+})
+
+test("a request goes byte for byte as magpie gave it when the effort needs no change, or the switch is off", async () => {
+  const asked = []
+  const plugins = {
+    on: await ZgapPlugin(),
+    off: await ZgapPlugin({ magpie: { option: (provider, key) => (asked.push([provider, key]), false) } }),
+  }
+  const on = (await plugins.on.auth.loader(signedIn)).fetch
+  const off = (await plugins.off.auth.loader(signedIn)).fetch
+  const sent = stubRaw()
+  const cases = [
+    // Claude Code's own effort, which magpie left alone.
+    [on, claudeCode("low", "xhigh", "low")],
+    // A request without an effort note: a session title, or a model that refuses the notes.
+    [on, claudeCode("medium", null)],
+    [on, "{not json"],
+    // Another API: its effort is the agent's own field there.
+    [on, claudeCode("max", "xhigh"), "/v1/chat/completions"],
+    [on, claudeCode("max", "xhigh"), "/v1/messages/count_tokens"],
+    [off, claudeCode("max", "xhigh")],
+  ]
+  for (const [send, body, path] of cases) await messages(send, body, path)
+  assert.deepEqual(sent.map((call) => call.body), cases.map(([, body]) => body))
+  assert.deepEqual(asked, [["zgap", "keep-claude-code-effort"]], "the switch is read by ZGAP's provider ID and its own key")
+})
+
 test("models come from ZGAP's list and are served on all three APIs", async () => {
   const { provider } = await ZgapPlugin()
   const calls = stub(() => json(200, { object: "list", data: [

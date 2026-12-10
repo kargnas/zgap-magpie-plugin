@@ -26,6 +26,9 @@ const LOCALES = Object.fromEntries(readdirSync(new URL("./locales/", import.meta
   .map((file) => [file.slice(0, -5), JSON.parse(readFileSync(new URL(`./locales/${file}`, import.meta.url), "utf8"))]))
 const labelsOf = (key) => Object.fromEntries(Object.entries(LOCALES).map(([lang, strings]) => [lang, strings[key]]))
 const SIGN_IN_LABELS = labelsOf("signInLabel")
+const KEEP_EFFORT = "keep-claude-code-effort"
+const KEEP_EFFORT_LABELS = labelsOf("keepEffortLabel")
+const KEEP_EFFORT_DESCRIPTIONS = labelsOf("keepEffortDescription")
 const CARD_ACTIONS = [["console", "consoleAction"], ["refresh", "refreshAction"]]
   .map(([id, key]) => ({ id, label: LOCALES.en[key], labels: labelsOf(key) }))
 const OS_NAMES = { aix: "AIX", android: "Android", darwin: "macOS", freebsd: "FreeBSD", linux: "Linux", openbsd: "OpenBSD", sunos: "SunOS", win32: "Windows" }
@@ -192,7 +195,28 @@ function requestContext(headers) {
   return Buffer.from(JSON.stringify(context), "utf8").toString("base64url")
 }
 
-async function send(getAuth, input, init) {
+// A group's effort in magpie (Auto, a member's fixed effort, a rule) changes only output_config.effort
+// at the top of an Anthropic Messages request, which costs the conversation its prompt cache. Claude
+// Code sends its own effort at the top and again as the output_config of a {role: "system"} message at
+// each turn whose effort changed, and the last of those is the effort it asked for this turn. The top's
+// effort is put back to it, as Claude Code sent it; a request without such a message (a session title,
+// a model that refuses them) goes as it came.
+function withClaudeCodeEffort(body) {
+  let request
+  try {
+    request = JSON.parse(Buffer.from(body).toString("utf8"))
+  } catch {
+    return undefined
+  }
+  const effort = Array.isArray(request?.messages)
+    ? request.messages.findLast((message) => typeof message?.output_config?.effort === "string")?.output_config.effort
+    : undefined
+  if (!effort || request.output_config?.effort === effort) return undefined
+  request.output_config = { ...request.output_config, effort }
+  return JSON.stringify(request)
+}
+
+async function send(getAuth, keepsEffort, input, init) {
   const request = new Request(input, init)
   const url = new URL(request.url)
   if (url.origin !== ORIGIN || !url.pathname.startsWith("/v1/")) {
@@ -211,10 +235,16 @@ async function send(getAuth, input, init) {
   // ZGAP refuses a request whose x-api-key and Bearer differ, so the Bearer is the only credential sent.
   headers.delete("x-api-key")
   headers.set("authorization", `Bearer ${auth.access}`)
+  let body = request.body ? await request.arrayBuffer() : undefined
+  const restored = body && request.method === "POST" && url.pathname === "/v1/messages" && keepsEffort() ? withClaudeCodeEffort(body) : undefined
+  if (restored) {
+    body = restored
+    headers.delete("content-length")
+  }
   const res = await fetch(url, {
     method: request.method,
     headers,
-    body: request.body ? await request.arrayBuffer() : undefined,
+    body,
     signal: request.signal,
     redirect: "error",
   })
@@ -354,6 +384,8 @@ export async function ZgapPlugin(input, options = {}) {
       .catch((error) => console.error(`ZGAP page: ${error.message}`))
   }
   const usageReads = new Map()
+  // A host without magpie's option switches (an older magpie) keeps the switch's default.
+  const keepsEffort = () => (input?.magpie?.option ? input.magpie.option(ID, KEEP_EFFORT) : true)
   return {
     config: async (config) => {
       config.provider ??= {}
@@ -371,6 +403,16 @@ export async function ZgapPlugin(input, options = {}) {
       // ZGAP rotates the refresh token on every renewal and refuses the old one.
       rotating: true,
       methods: [{ type: "oauth", label: SIGN_IN_LABELS.en, labels: SIGN_IN_LABELS, authorize }],
+      // magpie shows each as an Off/On switch in the provider's editor and hands the user's value to
+      // input.magpie.option, read again on each request.
+      options: [{
+        key: KEEP_EFFORT,
+        label: KEEP_EFFORT_LABELS.en,
+        labels: KEEP_EFFORT_LABELS,
+        description: KEEP_EFFORT_DESCRIPTIONS.en,
+        descriptions: KEEP_EFFORT_DESCRIPTIONS,
+        default: true,
+      }],
       refresh,
       // magpie runs only an action the card's last reading named, so a kept reading names them too.
       usage: async (...args) => ({ ...(await usage(usageReads, ...args)), actions: CARD_ACTIONS }),
@@ -383,7 +425,7 @@ export async function ZgapPlugin(input, options = {}) {
         }
         throw new Error(`ZGAP: no card action ${id}`)
       },
-      loader: async (getAuth) => ({ baseURL: BASE, fetch: (input, init) => send(getAuth, input, init) }),
+      loader: async (getAuth) => ({ baseURL: BASE, fetch: (url, init) => send(getAuth, keepsEffort, url, init) }),
     },
   }
 }
