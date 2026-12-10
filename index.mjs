@@ -21,9 +21,13 @@ const ALSO = ["@ai-sdk/anthropic", "@ai-sdk/openai"]
 const MANIFEST = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"))
 const VERSION = MANIFEST.version
 let dashboard
-const SIGN_IN_LABELS = Object.fromEntries(readdirSync(new URL("./locales/", import.meta.url))
+const LOCALES = Object.fromEntries(readdirSync(new URL("./locales/", import.meta.url))
   .filter((file) => file.endsWith(".json"))
-  .map((file) => [file.slice(0, -5), JSON.parse(readFileSync(new URL(`./locales/${file}`, import.meta.url), "utf8")).signInLabel]))
+  .map((file) => [file.slice(0, -5), JSON.parse(readFileSync(new URL(`./locales/${file}`, import.meta.url), "utf8"))]))
+const labelsOf = (key) => Object.fromEntries(Object.entries(LOCALES).map(([lang, strings]) => [lang, strings[key]]))
+const SIGN_IN_LABELS = labelsOf("signInLabel")
+const CARD_ACTIONS = [["console", "consoleAction"], ["refresh", "refreshAction"]]
+  .map(([id, key]) => ({ id, label: LOCALES.en[key], labels: labelsOf(key) }))
 const OS_NAMES = { aix: "AIX", android: "Android", darwin: "macOS", freebsd: "FreeBSD", linux: "Linux", openbsd: "OpenBSD", sunos: "SunOS", win32: "Windows" }
 
 // magpie marks an account as needing a new sign-in only for an error whose signIn is "expired".
@@ -368,7 +372,17 @@ export async function ZgapPlugin(input, options = {}) {
       rotating: true,
       methods: [{ type: "oauth", label: SIGN_IN_LABELS.en, labels: SIGN_IN_LABELS, authorize }],
       refresh,
-      usage: (...args) => usage(usageReads, ...args),
+      // magpie runs only an action the card's last reading named, so a kept reading names them too.
+      usage: async (...args) => ({ ...(await usage(usageReads, ...args)), actions: CARD_ACTIONS }),
+      action: async (getAuth, _provider, { id }) => {
+        if (id === "console") return { url: `${ORIGIN}/console/me/live` }
+        if (id === "refresh") {
+          // magpie reads the card again after every action; this has that read ask ZGAP.
+          usageReads.delete((await getAuth())?.access)
+          return {}
+        }
+        throw new Error(`ZGAP: no card action ${id}`)
+      },
       loader: async (getAuth) => ({ baseURL: BASE, fetch: (input, init) => send(getAuth, input, init) }),
     },
   }

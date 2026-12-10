@@ -289,7 +289,7 @@ test("usage reads ZGAP's remaining usage into windows that count only the models
   assert.equal(calls[0].url, "https://ai-proxy.zz.gg/v1/dashboard/remaining-usage")
   assert.equal(calls[0].headers.get("authorization"), "Bearer token")
   const claude = ["anthropic/claude-fable-5-2", "anthropic/claude-sonnet-5-5", "anthropic/claude-mythos-5-2", "anthropic/claude-mythos-preview"]
-  assert.deepEqual(read, { windows: [
+  assert.deepEqual(read.windows, [
     { name: "claude · Session", used: 18.2, span: 18000, models: claude },
     // Weekly was measured on no account: left out, not 0% used.
     { name: "claude · Fable", used: 95, models: ["anthropic/claude-fable-5-2"] },
@@ -306,7 +306,7 @@ test("usage reads ZGAP's remaining usage into windows that count only the models
     { name: "xai · On-demand", used: 20, aside: true },
     // No listed model is served by it, so it holds back none of them.
     { name: "antigravity · Gemini 3 Pro · gemini-3-pro-high", used: 50, aside: true },
-  ] })
+  ])
   assert.ok(read.windows.every((w) => !("resetsAt" in w)), "ZGAP's recharges each bring back a part of a window, not a reset")
 
   // Before the model list is read, nothing is scoped to all models.
@@ -362,6 +362,32 @@ test("a good usage read stands 3 minutes for its own sign-in only, and a failed 
   t.mock.timers.tick(1)
   assert.equal((await auth.usage(as("a"), { models: zgapModels })).signIn, undefined)
   assert.equal(calls.length, 4, "after 3 minutes ZGAP is read again")
+})
+
+test("the ZGAP card offers the console and a fresh read on every reading", async () => {
+  const { auth } = await ZgapPlugin()
+  const signedIn = async () => ({ type: "oauth", access: "token" })
+  const calls = stub(() => json(200, remaining))
+  const fresh = await auth.usage(signedIn, { models: zgapModels })
+  const kept = await auth.usage(signedIn, { models: zgapModels })
+  assert.equal(kept.signIn, "kept")
+  // magpie runs only an action the card's last reading named.
+  assert.deepEqual(kept.actions, fresh.actions)
+  assert.deepEqual(fresh.actions.map((action) => action.id), ["console", "refresh"])
+  for (const { label, labels } of fresh.actions) {
+    assert.deepEqual(Object.keys(labels), Object.keys(auth.methods[0].labels))
+    assert.equal(label, labels.en)
+    // magpie cuts a card action's label at 40 characters.
+    assert.ok(Object.values(labels).every((text) => typeof text === "string" && text.length <= 40), label)
+  }
+
+  // magpie opens only an https: address an action answers.
+  assert.deepEqual(await auth.action(signedIn, { id: "zgap" }, { id: "console" }), { url: "https://ai-proxy.zz.gg/console/me/live" })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(await auth.action(signedIn, { id: "zgap" }, { id: "refresh" }), {})
+  assert.equal((await auth.usage(signedIn, { models: zgapModels })).signIn, undefined)
+  assert.equal(calls.length, 2, "the read magpie makes after Read usage now asks ZGAP")
+  await assert.rejects(() => auth.action(signedIn, { id: "zgap" }, { id: "reset" }), /no card action reset/)
 })
 
 // magpie keeps the plugin host it replaces (a Bun update, a plugin installed, updated or set) until
