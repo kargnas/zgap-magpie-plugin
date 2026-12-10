@@ -87,10 +87,10 @@ test("the console guide, live events and filtered account statistics work in Mag
     const live = f.getByRole("button", { name: "Live activity" }), stats = f.getByRole("button", { name: "Usage stats" })
     await expect(live).toHaveAttribute("aria-pressed", "true")
     await expect(f.getByText("My request river", { exact: true })).toBeVisible()
-    // Remaining usage takes the place of the Live title row.
-    const remaining = f.getByRole("region", { name: "Remaining usage" })
+    // Used quota takes the place of the Live title row.
+    const remaining = f.getByRole("region", { name: "Used quota" })
     await expect(remaining).toContainText("first-provider")
-    await expect(remaining).toContainText("75%")
+    await expect(remaining).toContainText("25%")
     await expect(f.getByText("Live", { exact: true })).toHaveCount(0)
     await expect.poll(() => streams.has("first")).toBe(true)
     streams.get("first")("start", { id: "fixture-live", model: "fixture-live-model", tsStart: Date.now(), state: "streaming", sourceLabel: "Fixture" })
@@ -99,7 +99,7 @@ test("the console guide, live events and filtered account statistics work in Mag
     await expect(f.locator("tbody")).toContainText("first-fixture")
     await f.getByRole("button", { name: "30d" }).click()
     await expect.poll(() => calls.some(c => c.name === "first" && c.params.get("bucket") === "day")).toBe(true)
-    await f.getByRole("button", { name: "Requests", exact: true }).click()
+    await f.getByRole("group", { name: "Chart metric" }).getByRole("button", { name: "Requests", exact: true }).click()
     await expect(f.locator(".recharts-surface").first()).toBeVisible()
     await message("theme", { dark: false, lang: "ja" })
     await expect(f.getByText("内訳", { exact: true })).toBeVisible()
