@@ -257,6 +257,83 @@ test("a request goes byte for byte as magpie gave it when the effort needs no ch
   assert.deepEqual(asked, [["zgap", "keep-claude-code-effort"]], "the switch is read by ZGAP's provider ID and its own key")
 })
 
+// A Claude Code request after ToolSearch loaded two tools, as magpie's translated route hands it on: the
+// placeholder left out, each load written as text (one string, or one text block per tool), the loaded
+// tools listed without defer_loading.
+const loaded = (name) => `Tool ${name} is loaded and can be called now.`
+const schema = { type: "object", properties: {} }
+const translatedToolLoads = () => ({
+  model: "anthropic/claude-test",
+  tools: ["Bash", "ToolSearch", "mcp__demo__alpha", "mcp__demo__beta", "mcp__demo__gamma", "mcp__demo__zeta", "advisor"].map((name) => ({ name, description: name, input_schema: schema })),
+  messages: [
+    { role: "user", content: [{ type: "text", text: "start" }] },
+    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "ToolSearch", input: { query: "select:mcp__demo__zeta,mcp__demo__alpha" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: `${loaded("mcp__demo__zeta")}\n${loaded("mcp__demo__alpha")}` }] },
+    { role: "assistant", content: [{ type: "tool_use", id: "t2", name: "ToolSearch", input: { query: "select:mcp__demo__beta,mcp__demo__gamma" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: [{ text: loaded("mcp__demo__beta"), type: "text" }, { text: loaded("mcp__demo__gamma"), type: "text" }] }] },
+  ],
+})
+
+test("a Claude Code request goes with ToolSearch's loads as Claude Code sent them, whichever way magpie wrote them", async () => {
+  const { auth } = await ZgapPlugin({ magpie: { option: () => false } })
+  const { fetch: send } = await auth.loader(signedIn)
+  const sent = stubRaw()
+  const original = translatedToolLoads()
+  await messages(send, JSON.stringify(original))
+  const body = JSON.parse(sent[0].body)
+  assert.deepEqual(body.messages[2].content[0].content, [
+    { type: "tool_reference", tool_name: "mcp__demo__zeta" },
+    { type: "tool_reference", tool_name: "mcp__demo__alpha" },
+  ])
+  assert.deepEqual(body.messages[4].content[0].content, [
+    { type: "tool_reference", tool_name: "mcp__demo__beta" },
+    { type: "tool_reference", tool_name: "mcp__demo__gamma" },
+  ])
+  assert.deepEqual(body.tools.map((tool) => [tool.name, tool.defer_loading ?? false]), [
+    ["Bash", false], ["ToolSearch", false], ["mcp__demo__alpha", true], ["mcp__demo__beta", true], ["mcp__demo__gamma", true], ["mcp__demo__zeta", true],
+    ["advisor", false], ["DeferredToolPlaceholder", true],
+  ])
+  assert.deepEqual({ ...body, tools: undefined, messages: undefined }, { ...original, tools: undefined, messages: undefined })
+  assert.equal(sent[0].headers.get("content-length"), null)
+
+  // Before any load, the placeholder is listed all the same.
+  const first = translatedToolLoads()
+  first.messages.length = 1
+  await messages(send, JSON.stringify(first))
+  assert.deepEqual(JSON.parse(sent[1].body).tools.map((tool) => tool.name).slice(-2), ["advisor", "DeferredToolPlaceholder"])
+})
+
+test("a tool result that says more than what ToolSearch loaded, or names an unlisted tool, goes as it came", async () => {
+  const { auth } = await ZgapPlugin()
+  const { fetch: send } = await auth.loader(signedIn)
+  const sent = stubRaw()
+  const request = translatedToolLoads()
+  // A Bash result that quotes the line, and a load of a tool the list doesn't hold.
+  request.messages[2].content[0].content = `grep: ${loaded("mcp__demo__zeta")}\n${loaded("mcp__demo__alpha")}`
+  request.messages[4].content[0].content = loaded("mcp__demo__gone")
+  await messages(send, JSON.stringify(request))
+  const body = JSON.parse(sent[0].body)
+  assert.equal(body.messages[2].content[0].content, request.messages[2].content[0].content)
+  assert.equal(body.messages[4].content[0].content, request.messages[4].content[0].content)
+  assert.equal(body.tools.some((tool) => tool.defer_loading && tool.name !== "DeferredToolPlaceholder"), false)
+})
+
+test("a request Claude Code's tool loads already reach as sent, or one without ToolSearch, goes byte for byte", async () => {
+  const { auth } = await ZgapPlugin()
+  const { fetch: send } = await auth.loader(signedIn)
+  const sent = stubRaw()
+  const relayed = translatedToolLoads()
+  relayed.tools.push({ name: "DeferredToolPlaceholder", description: "placeholder", input_schema: schema, defer_loading: true })
+  relayed.tools[2].defer_loading = true
+  relayed.messages[2].content[0].content = [{ type: "tool_reference", tool_name: "mcp__demo__alpha" }]
+  relayed.messages.length = 3
+  const noToolSearch = translatedToolLoads()
+  noToolSearch.tools.splice(1, 1)
+  const bodies = [JSON.stringify(relayed, null, 1), JSON.stringify(noToolSearch, null, 1)]
+  for (const body of bodies) await messages(send, body)
+  assert.deepEqual(sent.map((call) => call.body), bodies)
+})
+
 test("magpie is told ZGAP takes Claude Code's deferred tools as sent", async () => {
   const { config } = await ZgapPlugin()
   const cfg = {}
