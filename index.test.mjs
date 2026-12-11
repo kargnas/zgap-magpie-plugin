@@ -264,13 +264,13 @@ const loaded = (name) => `Tool ${name} is loaded and can be called now.`
 const schema = { type: "object", properties: {} }
 const translatedToolLoads = () => ({
   model: "anthropic/claude-test",
-  tools: ["Bash", "ToolSearch", "mcp__demo__alpha", "mcp__demo__beta", "mcp__demo__zeta", "advisor"].map((name) => ({ name, description: name, input_schema: schema })),
+  tools: ["Bash", "ToolSearch", "mcp__demo__alpha", "mcp__demo__beta", "mcp__demo__gamma", "mcp__demo__zeta", "advisor"].map((name) => ({ name, description: name, input_schema: schema })),
   messages: [
     { role: "user", content: [{ type: "text", text: "start" }] },
     { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "ToolSearch", input: { query: "select:mcp__demo__zeta,mcp__demo__alpha" } }] },
     { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: `${loaded("mcp__demo__zeta")}\n${loaded("mcp__demo__alpha")}` }] },
-    { role: "assistant", content: [{ type: "tool_use", id: "t2", name: "ToolSearch", input: { query: "select:mcp__demo__beta" } }] },
-    { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: [{ text: loaded("mcp__demo__beta"), type: "text" }] }] },
+    { role: "assistant", content: [{ type: "tool_use", id: "t2", name: "ToolSearch", input: { query: "select:mcp__demo__beta,mcp__demo__gamma" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: [{ text: loaded("mcp__demo__beta"), type: "text" }, { text: loaded("mcp__demo__gamma"), type: "text" }] }] },
   ],
 })
 
@@ -285,9 +285,12 @@ test("a Claude Code request goes with ToolSearch's loads as Claude Code sent the
     { type: "tool_reference", tool_name: "mcp__demo__zeta" },
     { type: "tool_reference", tool_name: "mcp__demo__alpha" },
   ])
-  assert.deepEqual(body.messages[4].content[0].content, [{ type: "tool_reference", tool_name: "mcp__demo__beta" }])
+  assert.deepEqual(body.messages[4].content[0].content, [
+    { type: "tool_reference", tool_name: "mcp__demo__beta" },
+    { type: "tool_reference", tool_name: "mcp__demo__gamma" },
+  ])
   assert.deepEqual(body.tools.map((tool) => [tool.name, tool.defer_loading ?? false]), [
-    ["Bash", false], ["ToolSearch", false], ["mcp__demo__alpha", true], ["mcp__demo__beta", true], ["mcp__demo__zeta", true],
+    ["Bash", false], ["ToolSearch", false], ["mcp__demo__alpha", true], ["mcp__demo__beta", true], ["mcp__demo__gamma", true], ["mcp__demo__zeta", true],
     ["advisor", false], ["DeferredToolPlaceholder", true],
   ])
   assert.deepEqual({ ...body, tools: undefined, messages: undefined }, { ...original, tools: undefined, messages: undefined })
