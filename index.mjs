@@ -393,6 +393,9 @@ export async function ZgapPlugin(input, options = {}) {
       p.name ??= "ZGAP"
       p.npm ??= NPM
       p.api ??= BASE
+      // magpie declares Claude Code's deferred tools to a plugin that doesn't take them, so each tool search load
+      // changes `tools` and restarts the prompt cache. ZGAP's gateway takes them as Claude Code sends them.
+      p.deferredTools ??= true
     },
     provider: { id: ID, models },
     "chat.headers": ({ model, sessionID }, output) => {

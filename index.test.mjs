@@ -257,6 +257,13 @@ test("a request goes byte for byte as magpie gave it when the effort needs no ch
   assert.deepEqual(asked, [["zgap", "keep-claude-code-effort"]], "the switch is read by ZGAP's provider ID and its own key")
 })
 
+test("magpie is told ZGAP takes Claude Code's deferred tools as sent", async () => {
+  const { config } = await ZgapPlugin()
+  const cfg = {}
+  await config(cfg)
+  assert.equal(cfg.provider.zgap.deferredTools, true)
+})
+
 test("models come from ZGAP's list and are served on all three APIs", async () => {
   const { provider } = await ZgapPlugin()
   const calls = stub(() => json(200, { object: "list", data: [
