@@ -1,9 +1,11 @@
 // ZGAP (https://ai-proxy.zz.gg) as a magpie provider. It signs in with ZGAP's device flow,
 // leaves renewing the rotating tokens to magpie (auth.refresh), and sends every request with the
 // current access token and the request context ZGAP's usage stats read.
+import { execFile } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync, readdirSync } from "node:fs"
 import os from "node:os"
+import path from "node:path"
 import { startDashboard } from "./dashboard.mjs"
 
 const ID = "zgap"
@@ -176,7 +178,28 @@ function sessionFrom(headers) {
   return headers.get("x-magpie-session") || headers.get(SESSION_FALLBACK_HEADER) || ""
 }
 
-function requestContext(headers) {
+const GIT_TIMEOUT_MS = 2000
+const repoRoots = new Map()
+
+// Every worktree of one repository shares the common git dir, so its parent names the repository
+// and ZGAP can group the worktrees' sessions as one.
+function repoRootOf(cwd) {
+  if (!repoRoots.has(cwd)) {
+    repoRoots.set(cwd, new Promise((resolve) => {
+      try {
+        execFile("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS }, (error, stdout) => {
+          const commonDir = error ? "" : stdout.trim()
+          resolve(commonDir ? path.dirname(commonDir) : undefined)
+        })
+      } catch {
+        resolve(undefined)
+      }
+    }))
+  }
+  return repoRoots.get(cwd)
+}
+
+async function requestContext(headers) {
   const context = { v: 1, tool: "magpie", wrapper_version: VERSION, ...systemInfo() }
   let cwd = ""
   try {
@@ -186,6 +209,8 @@ function requestContext(headers) {
     context.cwd = cwd
     const project = cwd.split(/[\\/]/).filter(Boolean).at(-1)
     if (project) context.project = project
+    const repo = path.isAbsolute(cwd) ? await repoRootOf(cwd) : undefined
+    if (repo) context.repo = repo
   }
   const session = sessionFrom(headers)
   if (session) context.session_id = session
@@ -225,7 +250,7 @@ async function send(getAuth, keepsEffort, input, init) {
   const auth = await getAuth()
   if (auth?.type !== "oauth" || typeof auth.access !== "string") throw new SignInExpired("not signed in")
   const headers = new Headers(request.headers)
-  headers.set("x-zgap-request-context", requestContext(headers))
+  headers.set("x-zgap-request-context", await requestContext(headers))
   // ZGAP's statistics and account routing read the session from x-session-id. magpie's own
   // headers are for the plugin alone.
   const session = sessionFrom(headers)
