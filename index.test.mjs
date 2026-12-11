@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
@@ -165,6 +166,48 @@ test("requests use Magpie's computed session when no native session header exist
   const context = JSON.parse(Buffer.from(sent.headers.get("x-zgap-request-context"), "base64url").toString("utf8"))
   assert.equal(context.session_id, "computed-session")
   assert.equal(context.subagent_id, undefined)
+})
+
+test("the request context names the main worktree of the agent's git repository, the same from every worktree", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zgap-magpie-repo-")))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const main = path.join(root, "main")
+  const linked = path.join(root, "linked")
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "ignore" })
+  await mkdir(main)
+  git(main, "init", "-q")
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init")
+  git(main, "worktree", "add", "-q", linked)
+  await mkdir(path.join(linked, "nested"))
+  const plain = path.join(root, "plain")
+  await mkdir(plain)
+  const broken = path.join(root, "broken")
+  await mkdir(broken)
+  await writeFile(path.join(broken, ".git"), `gitdir: ${path.join(root, "missing")}\n`)
+  const gitless = path.join(root, "gitless")
+  await mkdir(gitless)
+  git(gitless, "init", "-q")
+
+  const { fetch: send } = await (await ZgapPlugin()).auth.loader(async () => ({ type: "oauth", access: "token" }))
+  const calls = stub(() => new Response("ok"))
+  const contextFrom = async (cwd) => {
+    await send("https://ai-proxy.zz.gg/v1/messages", { headers: { "x-magpie-work-dir": encodeURIComponent(cwd) } })
+    return JSON.parse(Buffer.from(calls.at(-1).headers.get("x-zgap-request-context"), "base64url").toString("utf8"))
+  }
+
+  assert.equal((await contextFrom(main)).repo, main)
+  assert.equal((await contextFrom(linked)).repo, main)
+  assert.equal((await contextFrom(path.join(linked, "nested"))).repo, main)
+  assert.equal(Object.hasOwn(await contextFrom(plain), "repo"), false)
+  assert.equal(Object.hasOwn(await contextFrom(broken), "repo"), false)
+  assert.equal(Object.hasOwn(await contextFrom(path.join(root, "absent")), "repo"), false)
+  const savedPath = process.env.PATH
+  process.env.PATH = path.join(root, "no-bin")
+  try {
+    assert.equal(Object.hasOwn(await contextFrom(gitless), "repo"), false)
+  } finally {
+    process.env.PATH = savedPath
+  }
 })
 
 test("the token goes to ZGAP's API only", async () => {
