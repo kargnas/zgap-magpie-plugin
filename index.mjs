@@ -201,19 +201,71 @@ function requestContext(headers) {
 // each turn whose effort changed, and the last of those is the effort it asked for this turn. The top's
 // effort is put back to it, as Claude Code sent it; a request without such a message (a session title,
 // a model that refuses them) goes as it came.
-function withClaudeCodeEffort(body) {
+function withClaudeCodeEffort(request) {
+  const effort = request.messages.findLast((message) => typeof message?.output_config?.effort === "string")?.output_config.effort
+  if (!effort || request.output_config?.effort === effort) return false
+  request.output_config = { ...request.output_config, effort }
+  return true
+}
+
+const LOADED_TOOL = /^Tool (\S+) is loaded and can be called now\.$/
+// Claude Code lists this from its first request on: the first deferred tool in a request changes the prompt
+// the cache is keyed on, so without it the first ToolSearch load restarts the cache.
+const DEFERRED_PLACEHOLDER = {
+  name: "DeferredToolPlaceholder",
+  description: "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+  input_schema: { type: "object", properties: {} },
+  defer_loading: true,
+}
+
+// The tools a tool result says ToolSearch loaded, when it says nothing else: magpie writes the lines as one
+// string or as one text block each.
+function loadedTools(content) {
+  const texts = typeof content === "string" ? [content]
+    : Array.isArray(content) && content.length > 0 && content.every((block) => block?.type === "text" && typeof block.text === "string")
+      ? content.map((block) => block.text)
+      : []
+  const names = texts.flatMap((text) => text.split("\n")).map((line) => LOADED_TOOL.exec(line)?.[1])
+  return names.length > 0 && names.every(Boolean) ? names : undefined
+}
+
+// magpie's translated route (taken, among others, whenever magpie runs the advisor itself) leaves out Claude
+// Code's DeferredToolPlaceholder, writes each tool ToolSearch loaded as a line of text in place of its
+// tool_reference block, and lists the tool without defer_loading, so each load changes `tools` and restarts
+// the prompt cache. A Claude Code request (one offering ToolSearch) is put back as Claude Code sent it.
+function withDeferredTools(request) {
+  if (!Array.isArray(request.tools)) return false
+  const tools = new Map(request.tools.map((tool) => [tool?.name, tool]))
+  if (!tools.has("ToolSearch")) return false
+  let changed = false
+  for (const message of request.messages) {
+    for (const block of Array.isArray(message?.content) ? message.content : []) {
+      if (block?.type !== "tool_result") continue
+      const names = loadedTools(block.content)
+      if (!names?.every((name) => tools.has(name))) continue
+      block.content = names.map((name) => ({ type: "tool_reference", tool_name: name }))
+      for (const name of names) tools.get(name).defer_loading = true
+      changed = true
+    }
+  }
+  if (!tools.has(DEFERRED_PLACEHOLDER.name)) {
+    request.tools.push(structuredClone(DEFERRED_PLACEHOLDER))
+    changed = true
+  }
+  return changed
+}
+
+function asClaudeCodeSent(body, keepsEffort) {
   let request
   try {
     request = JSON.parse(Buffer.from(body).toString("utf8"))
   } catch {
     return undefined
   }
-  const effort = Array.isArray(request?.messages)
-    ? request.messages.findLast((message) => typeof message?.output_config?.effort === "string")?.output_config.effort
-    : undefined
-  if (!effort || request.output_config?.effort === effort) return undefined
-  request.output_config = { ...request.output_config, effort }
-  return JSON.stringify(request)
+  if (!Array.isArray(request?.messages)) return undefined
+  const effort = keepsEffort && withClaudeCodeEffort(request)
+  const tools = withDeferredTools(request)
+  return effort || tools ? JSON.stringify(request) : undefined
 }
 
 async function send(getAuth, keepsEffort, input, init) {
@@ -236,7 +288,7 @@ async function send(getAuth, keepsEffort, input, init) {
   headers.delete("x-api-key")
   headers.set("authorization", `Bearer ${auth.access}`)
   let body = request.body ? await request.arrayBuffer() : undefined
-  const restored = body && request.method === "POST" && url.pathname === "/v1/messages" && keepsEffort() ? withClaudeCodeEffort(body) : undefined
+  const restored = body && request.method === "POST" && url.pathname === "/v1/messages" ? asClaudeCodeSent(body, keepsEffort()) : undefined
   if (restored) {
     body = restored
     headers.delete("content-length")
