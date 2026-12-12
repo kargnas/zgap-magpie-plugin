@@ -254,16 +254,35 @@ function loadedTools(content) {
   return names.length > 0 && names.every(Boolean) ? names : undefined
 }
 
+// After compacting a conversation, Claude Code keeps the tools ToolSearch had loaded, deferred, and names them in a
+// user or system note, one per line up to a blank line.
+const LOADED_BEFORE_COMPACTION = /were loaded earlier in this conversation, but their schemas are no longer in your context\.[^\n]*The tools are:\n((?:\S+(?:\n|$))+)/g
+
+function loadedBeforeCompaction(message) {
+  if (message?.role !== "user" && message?.role !== "system") return []
+  const texts = typeof message.content === "string" ? [message.content]
+    : Array.isArray(message.content) ? message.content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text)
+      : []
+  return texts.flatMap((text) => [...text.matchAll(LOADED_BEFORE_COMPACTION)].flatMap((match) => match[1].split("\n").filter(Boolean)))
+}
+
 // magpie's translated route (taken, among others, whenever magpie runs the advisor itself) leaves out Claude
 // Code's DeferredToolPlaceholder, writes each tool ToolSearch loaded as a line of text in place of its
 // tool_reference block, and lists the tool without defer_loading, so each load changes `tools` and restarts
-// the prompt cache. A Claude Code request (one offering ToolSearch) is put back as Claude Code sent it.
+// the prompt cache. It lists the tools loaded before a compaction without defer_loading too. A Claude Code
+// request (one offering ToolSearch) is put back as Claude Code sent it.
 function withDeferredTools(request) {
   if (!Array.isArray(request.tools)) return false
   const tools = new Map(request.tools.map((tool) => [tool?.name, tool]))
   if (!tools.has("ToolSearch")) return false
   let changed = false
   for (const message of request.messages) {
+    for (const name of loadedBeforeCompaction(message)) {
+      const tool = tools.get(name)
+      if (!tool || tool.defer_loading) continue
+      tool.defer_loading = true
+      changed = true
+    }
     for (const block of Array.isArray(message?.content) ? message.content : []) {
       if (block?.type !== "tool_result") continue
       const names = loadedTools(block.content)
