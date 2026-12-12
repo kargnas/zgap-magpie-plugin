@@ -361,6 +361,48 @@ test("a tool result that says more than what ToolSearch loaded, or names an unli
   assert.equal(body.tools.some((tool) => tool.defer_loading && tool.name !== "DeferredToolPlaceholder"), false)
 })
 
+// Claude Code's note after a compaction, followed by its list of tools still to load.
+const loadedBeforeNote = (...names) => "The following tools were loaded earlier in this conversation, but their schemas are no longer in your context. "
+  + "A call without the schema can have wrong or missing input. Before you call one of them, use ToolSearch with query \"select:<name>[,<name>...]\" "
+  + `to load its schema. Load only the tools that you need. The tools are:\n${names.join("\n")}\n\n`
+  + "The following deferred tools are available via ToolSearch. Their schemas are NOT loaded. Use ToolSearch with query \"select:<name>[,<name>...]\" "
+  + "to load tool schemas before calling them:\nmcp__demo__gamma"
+
+// A Claude Code request right after a compaction, as magpie's translated route hands it on: the tools loaded
+// before it listed without defer_loading.
+const translatedCompaction = () => ({
+  model: "anthropic/claude-test",
+  tools: ["Bash", "ToolSearch", "mcp__demo__alpha", "mcp__demo__beta", "mcp__demo__gamma", "advisor"].map((name) => ({ name, description: name, input_schema: schema })),
+  messages: [
+    { role: "user", content: [{ type: "text", text: "summary of the conversation so far" }] },
+    { role: "system", content: loadedBeforeNote("mcp__demo__alpha", "mcp__demo__beta", "mcp__demo__gone") },
+    { role: "user", content: [{ type: "text", text: "go on" }] },
+  ],
+})
+
+test("after a compaction, loading a tool again leaves the tools as Claude Code sent them, so the cache holds", async () => {
+  const { auth } = await ZgapPlugin()
+  const { fetch: send } = await auth.loader(signedIn)
+  const sent = stubRaw()
+  const compacted = translatedCompaction()
+  const reloaded = translatedCompaction()
+  reloaded.messages.push(
+    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "ToolSearch", input: { query: "select:mcp__demo__alpha" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: loaded("mcp__demo__alpha") }] },
+    { role: "assistant", content: [{ type: "tool_use", id: "t2", name: "Bash", input: {} }] },
+    // A tool's output that quotes the note is the tool's, not Claude Code's.
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: loadedBeforeNote("mcp__demo__gamma") }] },
+  )
+  for (const request of [compacted, reloaded]) await messages(send, JSON.stringify(request))
+  const [first, second] = sent.map((call) => JSON.parse(call.body))
+  assert.deepEqual(first.tools.map((tool) => [tool.name, tool.defer_loading ?? false]), [
+    ["Bash", false], ["ToolSearch", false], ["mcp__demo__alpha", true], ["mcp__demo__beta", true], ["mcp__demo__gamma", false],
+    ["advisor", false], ["DeferredToolPlaceholder", true],
+  ])
+  assert.equal(JSON.stringify(second.tools), JSON.stringify(first.tools))
+  assert.deepEqual(first.messages, compacted.messages)
+})
+
 test("a request Claude Code's tool loads already reach as sent, or one without ToolSearch, goes byte for byte", async () => {
   const { auth } = await ZgapPlugin()
   const { fetch: send } = await auth.loader(signedIn)
@@ -372,7 +414,12 @@ test("a request Claude Code's tool loads already reach as sent, or one without T
   relayed.messages.length = 3
   const noToolSearch = translatedToolLoads()
   noToolSearch.tools.splice(1, 1)
-  const bodies = [JSON.stringify(relayed, null, 1), JSON.stringify(noToolSearch, null, 1)]
+  const relayedCompaction = translatedCompaction()
+  relayedCompaction.tools.push({ name: "DeferredToolPlaceholder", description: "placeholder", input_schema: schema, defer_loading: true })
+  relayedCompaction.tools[2].defer_loading = true
+  relayedCompaction.tools[3].defer_loading = true
+  relayedCompaction.messages[1] = { role: "user", content: [{ type: "text", text: relayedCompaction.messages[1].content }] }
+  const bodies = [JSON.stringify(relayed, null, 1), JSON.stringify(noToolSearch, null, 1), JSON.stringify(relayedCompaction, null, 1)]
   for (const body of bodies) await messages(send, body)
   assert.deepEqual(sent.map((call) => call.body), bodies)
 })
